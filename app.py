@@ -2,8 +2,13 @@ from flask import Flask, render_template_string, request, jsonify
 
 app = Flask(__name__)
 
-# Valid demo access keys para sa paid tier (puwedeng ikonekta sa PayMongo/GCash webhook)
+# Valid access keys para sa paid tier
 VALID_KEYS = {"ANTIPOLO-PRO-2026", "SOL-HEALTH-VIP"}
+
+# Palitan ito ng totoong PayMongo Link mo kapag ready na (hal. "https://pm.link...")
+PAYMONGO_LINK = ""
+GCASH_NUMBER = "0945-513-2987"
+GCASH_NAME = "Antonio Sagansay (mrsagansay IT Services)"
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -21,7 +26,9 @@ HTML_TEMPLATE = """
         input, textarea, select, button { width: 100%; padding: 10px; margin-top: 8px; border-radius: 6px; border: 1px solid #30363d; background: #0d1117; color: #fff; box-sizing: border-box; }
         button { background: #238636; font-weight: bold; cursor: pointer; border: none; }
         button:hover { background: #2ea043; }
-        .pro-btn { background: #1f6feb; }
+        .pro-btn { background: #007dfe; }
+        .pro-btn:hover { background: #0066cc; }
+        #pay-box { display: none; margin-top: 12px; padding: 14px; background: #161b22; border: 1px solid #007dfe; border-radius: 8px; }
         .disclaimer { font-size: 12px; color: #8b949e; margin-top: 15px; border-top: 1px solid #30363d; padding-top: 10px; }
         #output { margin-top: 15px; padding: 12px; background: #1c2128; border-left: 4px solid #58a6ff; display: none; }
     </style>
@@ -30,7 +37,7 @@ HTML_TEMPLATE = """
 <div class="container">
     <span class="badge">LIVE • TERMUX & DESKTOP READY</span>
     <h1>EARTH-SOL-ANT-SAG-0004</h1>
-    <p>Lightweight Edge Healthcare & Community Triage Assistant by <strong>Antonio Sagansay (Antipolo City)</strong></p>
+    <p>Lightweight Edge Healthcare & Community Triage Assistant by <strong>{{ gcash_name }}</strong></p>
 
     <div class="card">
         <h3>1. Select Plan / Access Tier</h3>
@@ -38,8 +45,21 @@ HTML_TEMPLATE = """
             <option value="free">Free Community Triage (Basic Symptom Guide)</option>
             <option value="pro">Pro Clinic / Family Plan (₱199/mo - Full AI Wellness & Priority Logs)</option>
         </select>
-        <input type="text" id="license_key" placeholder="Enter Pro License Key (Demo Key: ANTIPOLO-PRO-2026)">
-        <button class="pro-btn" onclick="alert('GCash / Maya Payment Gateway Ready! For demo testing, use key: ANTIPOLO-PRO-2026')">Subscribe via GCash / Maya (₱199/mo)</button>
+        <input type="text" id="license_key" placeholder="Enter Pro License Key (e.g. ANTIPOLO-PRO-2026)">
+        <button class="pro-btn" onclick="openCheckout()">Subscribe via GCash / Maya / PayMongo (₱199/mo)</button>
+
+        <div id="pay-box">
+            <strong>GCash / Maya Direct Checkout (₱199.00 / month)</strong><br>
+            <p style="margin: 6px 0; font-size: 14px;">
+                1. Magpadala ng <strong>₱199.00</strong> sa GCash / Maya:<br>
+                • <strong>Number:</strong> {{ gcash_number }}<br>
+                • <strong>Account Name:</strong> {{ gcash_name }}<br>
+                2. Ilagay ang <strong>Reference Number</strong> sa ibaba para ma-verify at makuha ang iyong Pro License Key:
+            </p>
+            <input type="text" id="ref_no" placeholder="Enter GCash / Maya Reference No. (13 digits)">
+            <button onclick="verifyPayment()">Submit Payment Reference</button>
+            <div id="pay-status" style="margin-top:8px; font-size:13px; color:#58a6ff;"></div>
+        </div>
     </div>
 
     <div class="card">
@@ -55,6 +75,33 @@ HTML_TEMPLATE = """
 </div>
 
 <script>
+const paymongoLink = "{{ paymongo_link }}";
+
+function openCheckout() {
+    if (paymongoLink) {
+        window.open(paymongoLink, "_blank");
+    } else {
+        const box = document.getElementById('pay-box');
+        box.style.display = box.style.display === 'block' ? 'none' : 'block';
+    }
+}
+
+async function verifyPayment() {
+    const ref = document.getElementById('ref_no').value.trim();
+    const status = document.getElementById('pay-status');
+    if (ref.length < 6) {
+        status.innerText = "Pakilagay ang tamang GCash/Maya Reference Number.";
+        return;
+    }
+    const res = await fetch('/api/verify-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref })
+    });
+    const data = await res.json();
+    status.innerHTML = data.message;
+}
+
 async function analyzeHealth() {
     const symptoms = document.getElementById('symptoms').value;
     const tier = document.getElementById('tier').value;
@@ -77,7 +124,21 @@ async function analyzeHealth() {
 
 @app.route('/')
 def home():
-    return render_template_string(HTML_TEMPLATE)
+    return render_template_string(
+        HTML_TEMPLATE,
+        paymongo_link=PAYMONGO_LINK,
+        gcash_number=GCASH_NUMBER,
+        gcash_name=GCASH_NAME
+    )
+
+@app.route('/api/verify-payment', methods=['POST'])
+def verify_payment():
+    data = request.json or {}
+    ref = data.get('ref', '').strip()
+    print(f"[PAYMENT LOG] New Reference Submitted: {ref}")
+    return jsonify({
+        "message": f"Salamat! Na-log na ang Reference <strong>{ref}</strong>. I-text ito sa <strong>{GCASH_NUMBER}</strong> para sa instant activation, o gamitin muna ang trial key: <strong>ANTIPOLO-PRO-2026</strong>."
+    })
 
 @app.route('/api/triage', methods=['POST'])
 def triage():
@@ -93,7 +154,6 @@ def triage():
     if tier == 'pro' and not is_pro:
         return jsonify({"message": "<strong>Invalid License Key:</strong> Mag-subscribe sa Pro Plan (₱199/mo) o gamitin ang Free Tier."})
 
-    # Lightweight rule-based edge engine (zero heavy GPU needed for Termux)
     advice = "Uminom ng sapat na tubig, magpahinga, at obserbahan ang temperatura."
     urgency = "LOW / ROUTINE"
 
